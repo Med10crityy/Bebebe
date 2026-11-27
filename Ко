@@ -1,0 +1,85 @@
+// Оформление заказа
+if($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['checkout'])) {
+    if(!isset($_SESSION['user_id'])) {
+        header('Location: login.php');
+        exit();
+    }
+    
+    if(count($_SESSION['cart']) == 0) {
+        echo '<div class="alert alert-error">Корзина пуста!</div>';
+        require_once 'footer.php';
+        exit();
+    }
+    
+    $database = new Database();
+    $db = $database->getConnection();
+    
+    try {
+        // Ищем клиента по телефону
+        $query = "SELECT client_id FROM Clients WHERE phone = :phone";
+        $stmt = $db->prepare($query);
+        $stmt->bindParam(':phone', $_SESSION['user_phone']);
+        $stmt->execute();
+        $client = $stmt->fetch(PDO::FETCH_ASSOC);
+        
+        // Если клиент не найден - создаем его
+        if(!$client) {
+            $query = "INSERT INTO Clients (full_name, phone) VALUES (:name, :phone)";
+            $stmt = $db->prepare($query);
+            $stmt->bindParam(':name', $_SESSION['user_name']);
+            $stmt->bindParam(':phone', $_SESSION['user_phone']);
+            $stmt->execute();
+            
+            $client_id = $db->lastInsertId();
+        } else {
+            $client_id = $client['client_id'];
+        }
+        
+        // Считаем общий расход
+        $total_consumption = 0;
+        foreach($_SESSION['cart'] as $product_id => $item) {
+            $total_consumption += $item['consumption'] * $item['quantity'];
+        }
+        
+        // Создаем заказ
+        $query = "INSERT INTO Orders (client_id, master_id, model_id, material_id, status_id, material_consumption, order_date) 
+                  SELECT :client_id, 1, p.model_id, p.material_id, 1, :consumption, CURDATE()
+                  FROM Products p WHERE p.product_id = :first_product_id";
+        $stmt = $db->prepare($query);
+        $stmt->bindParam(':client_id', $client_id);
+        $stmt->bindParam(':consumption', $total_consumption);
+        
+        // Берем ID первого товара для model_id и material_id
+        $first_product_id = array_key_first($_SESSION['cart']);
+        $stmt->bindParam(':first_product_id', $first_product_id);
+        $stmt->execute();
+        
+        $order_id = $db->lastInsertId();
+        
+        // Добавляем позиции заказа
+        foreach($_SESSION['cart'] as $product_id => $item) {
+            $query = "SELECT base_price FROM Products WHERE product_id = :id";
+            $stmt = $db->prepare($query);
+            $stmt->bindParam(':id', $product_id);
+            $stmt->execute();
+            $product = $stmt->fetch(PDO::FETCH_ASSOC);
+            
+            $query = "INSERT INTO Order_Items (order_id, product_id, quantity, price, material_consumption) 
+                      VALUES (:order_id, :product_id, :quantity, :price, :consumption)";
+            $stmt = $db->prepare($query);
+            $stmt->bindParam(':order_id', $order_id);
+            $stmt->bindParam(':product_id', $product_id);
+            $stmt->bindParam(':quantity', $item['quantity']);
+            $stmt->bindParam(':price', $product['base_price']);
+            $stmt->bindParam(':consumption', $item['consumption']);
+            $stmt->execute();
+        }
+        
+        // Очищаем корзину
+        $_SESSION['cart'] = [];
+        echo '<div class="alert alert-success">Заказ успешно оформлен! Номер заказа: ' . $order_id . '</div>';
+        
+    } catch(PDOException $e) {
+        echo '<div class="alert alert-error">Ошибка при оформлении заказа: ' . $e->getMessage() . '</div>';
+    }
+}
