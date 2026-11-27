@@ -1,0 +1,216 @@
+<?php
+require_once 'config.php';
+
+// Инициализация корзины в сессии
+if(!isset($_SESSION['cart'])) {
+    $_SESSION['cart'] = [];
+}
+
+$error = '';
+$success = '';
+
+// Добавление товара в корзину
+if($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['product_id'])) {
+    $product_id = $_POST['product_id'];
+    $consumption = isset($_POST['consumption']) ? floatval($_POST['consumption']) : 2;
+    
+    if(isset($_SESSION['cart'][$product_id])) {
+        $_SESSION['cart'][$product_id]['quantity']++;
+        $_SESSION['cart'][$product_id]['consumption'] += $consumption;
+    }
+    else {
+        $_SESSION['cart'][$product_id] = [
+            'quantity' => 1,
+            'consumption' => $consumption
+        ];
+    }
+    
+    header('Location: cart.php');
+    exit();
+}
+
+// Удаление товара из корзины
+if(isset($_GET['remove'])) {
+    $product_id = intval($_GET['remove']);
+    unset($_SESSION['cart'][$product_id]);
+    header('Location: cart.php');
+    exit();
+}
+
+// Оформление заказа
+if($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['checkout'])) {
+    if(!isset($_SESSION['user_id'])) {
+        header('Location: login.php');
+        exit();
+    }
+    
+    if(count($_SESSION['cart']) == 0) {
+        $error = 'Корзина пуста!';
+    }
+    else {
+        $database = new Database();
+        $db = $database->getConnection();
+        
+        try {
+            // Ищем клиента по телефону пользователя
+            $query = "SELECT client_id FROM Clients WHERE phone = :phone";
+            $stmt = $db->prepare($query);
+            $stmt->bindParam(':phone', $_SESSION['user_phone']);
+            $stmt->execute();
+            $client = $stmt->fetch(PDO::FETCH_ASSOC);
+            
+            // Если клиент не найден - создаем его
+            if(!$client) {
+                $query = "INSERT INTO Clients (full_name, phone) VALUES (:name, :phone)";
+                $stmt = $db->prepare($query);
+                $stmt->bindParam(':name', $_SESSION['user_name']);
+                $stmt->bindParam(':phone', $_SESSION['user_phone']);
+                $stmt->execute();
+                
+                $client_id = $db->lastInsertId();
+            } else {
+                $client_id = $client['client_id'];
+            }
+            
+            // Считаем общий расход материала
+            $total_consumption = 0;
+            foreach($_SESSION['cart'] as $product_id => $item) {
+                $total_consumption += $item['consumption'] * $item['quantity'];
+            }
+            
+            // Берем ID первого товара для model_id и material_id
+            $first_product_id = array_key_first($_SESSION['cart']);
+            
+            // Создаем заказ
+            $query = "INSERT INTO Orders (client_id, master_id, model_id, material_id, status_id, material_consumption, order_date) 
+                      SELECT :client_id, 1, p.model_id, p.material_id, 1, :consumption, CURDATE()
+                      FROM Products p WHERE p.product_id = :first_product_id";
+            $stmt = $db->prepare($query);
+            $stmt->bindParam(':client_id', $client_id);
+            $stmt->bindParam(':consumption', $total_consumption);
+            $stmt->bindParam(':first_product_id', $first_product_id);
+            $stmt->execute();
+            
+            $order_id = $db->lastInsertId();
+            
+            // Добавляем позиции заказа
+            foreach($_SESSION['cart'] as $product_id => $item) {
+                $query = "SELECT base_price FROM Products WHERE product_id = :id";
+                $stmt = $db->prepare($query);
+                $stmt->bindParam(':id', $product_id);
+                $stmt->execute();
+                $product = $stmt->fetch(PDO::FETCH_ASSOC);
+                
+                $query = "INSERT INTO Order_Items (order_id, product_id, quantity, price, material_consumption) 
+                          VALUES (:order_id, :product_id, :quantity, :price, :consumption)";
+                $stmt = $db->prepare($query);
+                $stmt->bindParam(':order_id', $order_id);
+                $stmt->bindParam(':product_id', $product_id);
+                $stmt->bindParam(':quantity', $item['quantity']);
+                $stmt->bindParam(':price', $product['base_price']);
+                $stmt->bindParam(':consumption', $item['consumption']);
+                $stmt->execute();
+            }
+            
+            // Очищаем корзину
+            $_SESSION['cart'] = [];
+            $success = 'Заказ успешно оформлен! Номер заказа: ' . $order_id;
+            
+        } catch(PDOException $e) {
+            $error = 'Ошибка при оформлении заказа: ' . $e->getMessage();
+        }
+    }
+}
+
+// Подсчет общей суммы и получение товаров корзины
+$total = 0;
+$total_consumption = 0;
+$cart_items = [];
+
+if(count($_SESSION['cart']) > 0) {
+    $database = new Database();
+    $db = $database->getConnection();
+    
+    foreach($_SESSION['cart'] as $product_id => $item) {
+        $query = "SELECT p.*, hm.name as model_name, m.name as material_name 
+                  FROM Products p 
+                  JOIN HatModels hm ON p.model_id = hm.model_id 
+                  JOIN Materials m ON p.material_id = m.material_id 
+                  WHERE p.product_id = :id";
+        $stmt = $db->prepare($query);
+        $stmt->bindParam(':id', $product_id);
+        $stmt->execute();
+        $product = $stmt->fetch(PDO::FETCH_ASSOC);
+        
+        if($product) {
+            $item_total = $product['base_price'] * $item['quantity'];
+            $total += $item_total;
+            $total_consumption += $item['consumption'] * $item['quantity'];
+            
+            $cart_items[] = [
+                'product' => $product,
+                'quantity' => $item['quantity'],
+                'consumption' => $item['consumption'],
+                'total' => $item_total
+            ];
+        }
+    }
+}
+
+// Теперь подключаем шапку (после всей логики!)
+require_once 'header.php';
+?>
+
+<h2>Корзина</h2>
+
+<?php if($error): ?>
+    <div class="alert alert-error"><?php echo $error; ?></div>
+<?php endif; ?>
+
+<?php if($success): ?>
+    <div class="alert alert-success"><?php echo $success; ?></div>
+<?php endif; ?>
+
+<?php if(count($cart_items) > 0): ?>
+    <table class="cart-table">
+        <thead>
+            <tr>
+                <th>Товар</th>
+                <th>Модель</th>
+                <th>Материал</th>
+                <th>Количество</th>
+                <th>Расход (м)</th>
+                <th>Цена</th>
+                <th>Действия</th>
+            </tr>
+        </thead>
+        <tbody>
+            <?php foreach($cart_items as $item): ?>
+                <tr>
+                    <td><?php echo htmlspecialchars($item['product']['product_name']); ?></td>
+                    <td><?php echo htmlspecialchars($item['product']['model_name']); ?></td>
+                    <td><?php echo htmlspecialchars($item['product']['material_name']); ?></td>
+                    <td><?php echo $item['quantity']; ?></td>
+                    <td><?php echo $item['consumption']; ?></td>
+                    <td><?php echo number_format($item['total'], 2); ?> руб.</td>
+                    <td><a href="cart.php?remove=<?php echo $item['product']['product_id']; ?>" class="btn btn-danger">Удалить</a></td>
+                </tr>
+            <?php endforeach; ?>
+        </tbody>
+        <tfoot>
+            <tr>
+                <td colspan="5"><strong>Итого:</strong></td>
+                <td colspan="2"><strong><?php echo number_format($total, 2); ?> руб.</strong></td>
+            </tr>
+        </tfoot>
+    </table>
+    
+    <form method="POST" action="cart.php">
+        <button type="submit" name="checkout" class="btn">Оформить заказ</button>
+    </form>
+<?php else: ?>
+    <p>Корзина пуста.</p>
+    <a href="catalog.php" class="btn">Перейти в каталог</a>
+<?php endif; ?>
+
+<?php require_once 'footer.php'; ?>
