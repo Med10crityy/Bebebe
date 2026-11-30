@@ -1,0 +1,146 @@
+// Валидация формы регистрации
+document.addEventListener('DOMContentLoaded', function() {
+    
+    // === ВАЛИДАЦИЯ ФОРМЫ РЕГИСТРАЦИИ ===
+    const registerForm = document.querySelector('form[action="register.php"]');
+    
+    if (registerForm) {
+        registerForm.addEventListener('submit', function(event) {
+            let isValid = true;
+            let errorMessage = '';
+            
+            // Получаем значения полей
+            const fullName = document.querySelector('input[name="full_name"]').value.trim();
+            const email = document.querySelector('input[name="email"]').value.trim();
+            const phone = document.querySelector('input[name="phone"]').value.trim();
+            const login = document.querySelector('input[name="login"]').value.trim();
+            const password = document.querySelector('input[name="password"]').value;
+            const passwordConfirm = document.querySelector('input[name="password_confirm"]').value;
+            
+            // Проверка ФИО (не пустое, минимум 3 символа)
+            if (fullName.length < 3) {
+                isValid = false;
+                errorMessage += '• ФИО должно содержать минимум 3 символа\n';
+            }
+            
+            // Проверка email (регулярное выражение)
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            if (!emailRegex.test(email)) {
+                isValid = false;
+                errorMessage += '• Введите корректный адрес электронной почты\n';
+            }
+            
+            // Проверка телефона (формат +7-XXX-XXX-XX-XX)
+            const phoneRegex = /^\+7[-\s]?\d{3}[-\s]?\d{3}[-\s]?\d{2}[-\s]?\d{2}$/;
+            if (!phoneRegex.test(phone)) {
+                isValid = false;
+                errorMessage += '• Введите номер телефона в формате +7-XXX-XXX-XX-XX\n';
+            }
+            
+            // Проверка логина (минимум 3 символа, только буквы и цифры)
+            const loginRegex = /^[a-zA-Z0-9_]+$/;
+            if (login.length < 3 || !loginRegex.test(login)) {
+                isValid = false;
+                errorMessage += '• Логин должен содержать минимум 3 символа (только буквы, цифры и _)\n';
+            }
+            
+            // Проверка пароля (минимум 6 символов)
+            if (password.length < 6) {
+                isValid = false;
+                errorMessage += '• Пароль должен содержать минимум 6 символов\n';
+            }
+            
+            // Проверка совпадения паролей
+            if (password !== passwordConfirm) {
+                isValid = false;
+                errorMessage += '• Пароли не совпадают\n';
+            }
+            
+            // Если есть ошибки - отменяем отправку формы
+            if (!isValid) {
+                event.preventDefault();
+                alert('Обнаружены ошибки:\n\n' + errorMessage);
+            }
+        });
+    }
+    
+    // === ВАЛИДАЦИЯ ФОРМЫ КОРЗИНЫ (расход материала) ===
+    const cartForms = document.querySelectorAll('form[action="cart.php"]');
+    
+    cartForms.forEach(function(form) {
+        form.addEventListener('submit', function(event) {
+            const consumptionInput = form.querySelector('input[name="consumption"]');
+            
+            if (consumptionInput) {
+                const consumption = parseFloat(consumptionInput.value);
+                
+                // Проверка: число должно быть положительным и не больше 100
+                if (isNaN(consumption) || consumption <= 0) {
+                    event.preventDefault();
+                    alert('Расход материала должен быть положительным числом!');
+                    consumptionInput.focus();
+                } else if (consumption > 100) {
+                    event.preventDefault();
+                    alert('Расход материала не может превышать 100 метров!');
+                    consumptionInput.focus();
+                }
+            }
+        });
+    });
+    
+    // === ВАЛИДАЦИЯ ФОРМЫ ОБРАТНОЙ СВЯЗИ (contacts.php) ===
+    const contactForm = document.querySelector('form[action="contacts.php"]');
+    
+    if (contactForm) {
+        contactForm.addEventListener('submit', function(event) {
+            const name = document.querySelector('input[name="name"]').value.trim();
+            const email = document.querySelector('input[name="email"]').value.trim();
+            const message = document.querySelector('textarea[name="message"]').value.trim();
+            
+            let errors = [];
+            
+            if (name.length < 2) {
+                errors.push('• Введите ваше имя (минимум 2 символа)');
+            }
+            
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            if (!emailRegex.test(email)) {
+                errors.push('• Введите корректный email');
+            }
+            
+            if (message.length < 10) {
+                errors.push('• Сообщение должно содержать минимум 10 символов');
+            }
+            
+            if (errors.length > 0) {
+                event.preventDefault();
+                alert('Обнаружены ошибки:\n\n' + errors.join('\n'));
+            }
+        });
+    }
+    
+    // === ВАЛИДАЦИЯ ФОРМЫ ВХОДА ===
+    const loginForm = document.querySelector('form[action="login.php"]');
+    
+    if (loginForm) {
+        loginForm.addEventListener('submit', function(event) {
+            const login = document.querySelector('input[name="login"]').value.trim();
+            const password = document.querySelector('input[name="password"]').value;
+            
+            let errors = [];
+            
+            if (login.length === 0) {
+                errors.push('• Введите логин');
+            }
+            
+            if (password.length === 0) {
+                errors.push('• Введите пароль');
+            }
+            
+            if (errors.length > 0) {
+                event.preventDefault();
+                alert('Обнаружены ошибки:\n\n' + errors.join('\n'));
+            }
+        });
+    }
+});
